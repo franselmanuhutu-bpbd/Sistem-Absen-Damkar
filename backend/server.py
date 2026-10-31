@@ -60,9 +60,10 @@ async def api_root():
 
 @api.get("/health")
 async def health_check():
-    """Lightweight health & database check with latency measurement."""
+    """Lightweight health & database check with latency measurement and cache telemetry."""
     from time import perf_counter
     from database import get_db
+    from cache import cache
 
     db_status = "connected"
     t0 = perf_counter()
@@ -78,6 +79,7 @@ async def health_check():
         "status": "ok" if db_status == "connected" else "degraded",
         "database": db_status,
         "latency_ms": latency_ms,
+        "cache": cache.stats(),
     }
 
 

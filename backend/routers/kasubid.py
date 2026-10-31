@@ -7,6 +7,7 @@ from config import KASUBID_POSITIONS
 from database import get_db
 from models import KasubidIn
 from auth import get_current_user, require_roles, clean
+from cache import cache
 from utils import now_iso, write_audit, resolve_kasubid_for_date
 
 router = APIRouter(tags=["Kasubid"])
@@ -72,6 +73,7 @@ async def set_kasubid(body: KasubidIn, user: dict = Depends(require_roles("admin
         old_status=None, new_status=None,
         detail=f"{prev_nama} \u2192 {emp[0]['nama']} (mulai {body.start_date})",
     )
+    await cache.invalidate("dashboard", "recap", "org")
     return clean(doc)
 
 
@@ -98,6 +100,7 @@ async def vacate_kasubid(body: KasubidIn, user: dict = Depends(require_roles("ad
         employee_name=prev_emp[0]["nama"] if prev_emp else None,
         detail=f"Posisi dikosongkan mulai {body.start_date}",
     )
+    await cache.invalidate("dashboard", "recap", "org")
     return {"ok": True}
 
 

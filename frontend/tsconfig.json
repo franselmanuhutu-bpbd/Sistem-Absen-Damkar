@@ -6,7 +6,7 @@
     "moduleDetection": "force",
     "jsx": "react-jsx",
     "allowJs": true,
-    "types": ["bun", "react", "react-dom"],
+    "types": ["vite/client", "node", "react", "react-dom"],
 
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
@@ -22,6 +22,6 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "build.ts", "bun-env.d.ts"],
+  "include": ["src", "vite.config.ts"],
   "exclude": ["dist", "node_modules", "build"]
 }

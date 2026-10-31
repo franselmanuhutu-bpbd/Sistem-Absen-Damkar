@@ -7,6 +7,7 @@ import uuid
 from database import get_db
 from models import EmployeeIn
 from auth import get_current_user, require_roles, clean
+from cache import cache
 from utils import now_iso, write_audit, resolve_teams_for_date, get_active_kasubid_ids
 
 router = APIRouter(tags=["Employees"])
@@ -73,6 +74,7 @@ async def create_employee(body: EmployeeIn, user: dict = Depends(require_roles("
     }
     await db.table("employees").insert(doc).execute()
     await write_audit(user, "Menambah pegawai", employee_name=body.nama, detail=body.nip)
+    await cache.invalidate("dashboard", "recap", "org")
     return clean(doc)
 
 
@@ -86,6 +88,7 @@ async def update_employee(eid: str, body: EmployeeIn, user: dict = Depends(requi
         "nama": body.nama, "nip": body.nip, "pangkat": body.pangkat, "jabatan": body.jabatan,
     }).eq("id", eid).execute()
     await write_audit(user, "Mengubah data pegawai", employee_name=body.nama)
+    await cache.invalidate("dashboard", "recap", "org")
     return {"ok": True}
 
 
@@ -99,6 +102,7 @@ async def toggle_employee_status(eid: str, user: dict = Depends(require_roles("a
     new_status = "INACTIVE" if existing.get("status") == "ACTIVE" else "ACTIVE"
     await db.table("employees").update({"status": new_status}).eq("id", eid).execute()
     await write_audit(user, f"Mengubah status pegawai menjadi {new_status}", employee_name=existing["nama"])
+    await cache.invalidate("dashboard", "recap", "org")
     return {"ok": True, "status": new_status}
 
 
@@ -166,6 +170,7 @@ async def import_employees(file: UploadFile = File(...), user: dict = Depends(re
 
     if docs_to_insert:
         await db.table("employees").insert(docs_to_insert).execute()
+        await cache.invalidate("dashboard", "recap", "org")
 
     await write_audit(user, "Import data pegawai dari Excel", detail=f"{len(docs_to_insert)} pegawai")
     return {"inserted": len(docs_to_insert)}

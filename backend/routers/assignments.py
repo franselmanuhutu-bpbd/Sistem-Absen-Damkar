@@ -6,6 +6,7 @@ import uuid
 from database import get_db
 from models import AssignmentIn, BatchAssignmentIn, ResetAssignmentsIn
 from auth import get_current_user, require_roles, clean
+from cache import cache
 from utils import now_iso, write_audit, get_kasubid_ids_for_period
 
 router = APIRouter(tags=["Assignments"])
@@ -283,6 +284,7 @@ async def create_assignment(body: AssignmentIn, user: dict = Depends(require_rol
         employee_name=emp["nama"],
         detail=f"{team['name']} {periode_label}"
     )
+    await cache.invalidate("dashboard", "recap", "calendar", "org")
     return clean(doc)
 
 
@@ -343,6 +345,7 @@ async def create_batch_assignment(body: BatchAssignmentIn, user: dict = Depends(
         employee_name=emp_preview,
         detail=f"{success_count} pegawai ke {team['name']} {periode_label}"
     )
+    await cache.invalidate("dashboard", "recap", "calendar", "org")
 
     return {
         "count": success_count,
@@ -425,6 +428,7 @@ async def delete_assignment(aid: str, user: dict = Depends(require_roles("admin"
     db = await get_db()
     await db.table("team_assignments").delete().eq("id", aid).execute()
     await write_audit(user, "Menghapus penempatan regu")
+    await cache.invalidate("dashboard", "recap", "calendar", "org")
     return {"ok": True}
 
 
@@ -525,6 +529,7 @@ async def reset_assignments(
         "Reset penempatan regu",
         detail=f"{deleted_count} penempatan disesuaikan ({team_desc}, {scope_desc})"
     )
+    await cache.invalidate("dashboard", "recap", "calendar", "org")
 
     return {
         "deleted": deleted_count,

@@ -43,7 +43,7 @@ flowchart TD
     end
 
     subgraph Gerbang["Lapisan Proksi & Routing"]
-        VercelRouting["Vercel Edge / Bun Dev Server Proxy"]
+        VercelRouting["Vercel Edge / Vite Dev Server Proxy"]
     end
 
     subgraph LayananAPI["Lapisan Aplikasi (Backend FastAPI)"]
@@ -78,7 +78,7 @@ flowchart TD
 ## Komponen Teknologi
 
 ### Frontend
-- Runtime & Bundler: Bun (v1.2+)
+- Bundler & Dev Server: Vite (package manager: Bun v1.2+)
 - Framework Klien: React 19 dengan TypeScript
 - Desain Sistem & Antarmuka: Tailwind CSS v4, Radix UI primitives, Lucide React
 - Pengelolaan Status & Cache Klien: TanStack React Query v5, SWR, Axios
@@ -365,7 +365,7 @@ Seluruh endpoint backend disajikan melalui prefix tunggal `/api`:
 
 ## Arsitektur Frontend
 
-Aplikasi frontend dibangun sebagai Single Page Application (SPA) menggunakan Bun runtime:
+Aplikasi frontend dibangun sebagai Single Page Application (SPA) menggunakan Vite:
 
 ### Routing Halaman (`frontend/src/pages/`)
 - `Login.tsx`: Autentikasi masuk pengguna dengan verifikasi JWT.
@@ -442,10 +442,7 @@ Sistem-Absen-Damkar/
 |   |   |-- frontend.tsx            # Mounting React DOM root
 |   |   |-- index.css               # Variabel CSS tema dan konfigurasi Tailwind
 |   |   |-- index.html              # Template tunggal SPA
-|   |   `-- index.ts                # Server Bun development dengan API reverse-proxy
-|   |-- build.ts                    # Skrip bundling produksi Bun
-|   |-- bunfig.toml                 # Konfigurasi runtime Bun
-|   |-- package.json                # Dependensi modul Bun dan skrip
+|   |-- package.json                # Dependensi modul dan skrip
 |   |-- postcss.config.js           # Konfigurasi PostCSS Tailwind
 |   |-- tailwind.config.js          # Pengaturan palet dan styling Tailwind
 |   `-- tsconfig.json               # Konfigurasi kompilasi TypeScript
@@ -470,8 +467,8 @@ Konfigurasi aplikasi dikelola melalui file `.env` di root direktori proyek atau 
 | `VAPID_PUBLIC_KEY` | Public Key VAPID untuk pendaftaran Web Push peramban | `BOqmEeXmOi...` |
 | `VAPID_PRIVATE_KEY` | Private Key VAPID untuk pengiriman notifikasi dari server | `ziQlouKe...` |
 | `VAPID_CLAIM_EMAIL` | Alamat email klaim subyek VAPID (RFC 8292) | `mailto:admin@damkar.mimika.go.id` |
-| `PORT` | Port server Bun frontend (Opsional, default 3000) | `3000` |
-| `BACKEND_URL` | Target alamat backend untuk proxy server dev Bun | `http://localhost:8000` |
+| `PORT` | Port dev server Vite frontend (Opsional, default 3000) | `3000` |
+| `BACKEND_URL` | Target alamat backend untuk proxy dev server Vite | `http://localhost:8000` |
 
 ---
 
@@ -511,14 +508,14 @@ Dokumentasi interaktif OpenAPI dapat diakses di:
 - Swagger UI: [http://localhost:8000/docs](http://localhost:8000/docs)
 - ReDoc: [http://localhost:8000/redoc](http://localhost:8000/redoc)
 
-### 3. Menjalankan Frontend (Bun + React)
+### 3. Menjalankan Frontend (Vite + React)
 Buka terminal kedua:
 ```bash
 cd frontend
 bun install
 bun run dev
 ```
-Server pengembangan Bun akan aktif di [http://localhost:3000](http://localhost:3000). Semua pemanggilan rute `/api/*` secara otomatis diproksikan ke backend FastAPI di port 8000.
+Server pengembangan Vite akan aktif di [http://localhost:3000](http://localhost:3000). Semua pemanggilan rute `/api/*` secara otomatis diproksikan ke backend FastAPI di port 8000.
 
 ---
 

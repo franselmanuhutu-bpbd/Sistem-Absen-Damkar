@@ -5,24 +5,29 @@ import jwt
 
 from config import JWT_SECRET, JWT_ALG, logger
 from database import get_db, reset_db_client
+from cache import cache
 import time
 import asyncio
 import httpx
 import httpcore
 
-# In-memory user cache with TTL (seconds) to prevent redundant queries and withstand transient network drops
-_USER_CACHE: dict = {}
+# User profiles are cached via the shared HybridCacheManager (L1 memory + Upstash L2), one
+# namespace per user so a role/password/status change invalidates only that user, on every
+# serverless instance. L1 is kept short so remote invalidations propagate quickly.
 USER_CACHE_TTL = 60
+USER_CACHE_L1_TTL = 5
 
 
-def invalidate_user_cache(user_id: str = None):
-    """Invalidate cached user profile(s)."""
-    global _USER_CACHE
+def _user_ns(user_id: str) -> str:
+    return f"user:{user_id}"
+
+
+async def invalidate_user_cache(user_id: str = None):
+    """Invalidate a cached user profile (all instances). Without an id, clears local L1 only."""
     if user_id:
-        _USER_CACHE.pop(user_id, None)
+        await cache.invalidate(_user_ns(user_id))
     else:
-        _USER_CACHE.clear()
-
+        cache.clear_all_l1()
 
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
@@ -75,41 +80,38 @@ async def get_current_user(request: Request) -> dict:
         raise HTTPException(status_code=401, detail="Token tidak valid")
 
     user_id = payload["sub"]
-    cached_entry = _USER_CACHE.get(user_id)
-    now = time.monotonic()
-    if cached_entry and (now - cached_entry[0] < USER_CACHE_TTL):
-        return clean(cached_entry[1])
 
-    user = None
-    last_err = None
-    for attempt in range(2):
-        try:
-            db = await get_db()
-            res = await db.table("users").select("*").eq("id", user_id).execute()
-            user = res.data[0] if res.data else None
-            break
-        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.NetworkError, httpcore.ConnectError, httpcore.ConnectTimeout) as err:
-            last_err = err
-            logger.warning(f"Database network glitch while authenticating user {user_id}: {err}. Resetting connection...")
-            await reset_db_client()
-            if attempt == 0:
-                await asyncio.sleep(0.3)
+    async def _load_user() -> dict:
+        user = None
+        last_err = None
+        for attempt in range(2):
+            try:
+                db = await get_db()
+                res = await db.table("users").select("*").eq("id", user_id).execute()
+                user = res.data[0] if res.data else None
+                last_err = None
+                break
+            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.NetworkError, httpcore.ConnectError, httpcore.ConnectTimeout) as err:
+                last_err = err
+                logger.warning(f"Database network glitch while authenticating user {user_id}: {err}. Resetting connection...")
+                await reset_db_client()
+                if attempt == 0:
+                    await asyncio.sleep(0.3)
+        if last_err is not None:
+            # Re-raised so the cache layer can serve a stale profile if one exists
+            raise last_err
+        if not user or user.get("status") == "INACTIVE":
+            # Raised (never cached) so deactivated/missing users are rejected immediately
+            raise HTTPException(status_code=401, detail="User tidak ditemukan / nonaktif")
+        return clean(user)  # password_hash is stripped before anything is cached
 
-    if user is None and last_err is not None:
-        if cached_entry:
-            logger.info(f"Using stale cached profile for user {user_id} due to database unreachable.")
-            return clean(cached_entry[1])
+    try:
+        return await cache.get_or_set(_user_ns(user_id), "profile", USER_CACHE_TTL, _load_user, l1_ttl=USER_CACHE_L1_TTL)
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.NetworkError, httpcore.ConnectError, httpcore.ConnectTimeout):
         raise HTTPException(
             status_code=503,
             detail="Koneksi ke database sedang terganggu. Silakan coba beberapa saat lagi.",
         )
-
-    if not user or user.get("status") == "INACTIVE":
-        raise HTTPException(status_code=401, detail="User tidak ditemukan / nonaktif")
-
-    _USER_CACHE[user_id] = (now, user)
-    return clean(user)
-
 
 def require_roles(*roles):
     async def dep(user: dict = Depends(get_current_user)):

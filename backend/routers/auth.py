@@ -85,7 +85,7 @@ async def change_password(body: ChangePasswordIn, user: dict = Depends(get_curre
 
     new_hash = hash_password(body.new_password)
     await db.table("users").update({"password_hash": new_hash}).eq("id", user["id"]).execute()
-    invalidate_user_cache(user["id"])
+    await invalidate_user_cache(user["id"])
     await write_audit(user, "Ubah password mandiri", detail=f"Email: {user.get('email')}")
     return {"ok": True, "message": "Password berhasil diperbarui"}
 

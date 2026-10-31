@@ -3,17 +3,31 @@ from datetime import date as _date
 from typing import Optional
 import uuid
 
-from config import STATUSES
+from config import STATUSES, CACHE_TTL_ROSTER, CACHE_ROSTER_L1_TTL
 from database import get_db
 from models import BatchAttendanceIn
 from auth import get_current_user, require_roles
+from cache import cache
 from utils import now_iso, write_audit, resolve_teams_for_date, resolve_commander_for_date, get_active_kasubid_ids
 
 router = APIRouter(tags=["Attendance"])
 
 
 @router.get("/attendance/roster")
-async def attendance_roster(date: str, team_id: str, user: dict = Depends(get_current_user)):
+async def attendance_roster(date: str, team_id: str, fresh: bool = False, user: dict = Depends(get_current_user)):
+    """Roster + statuses for one team/date. Cached (namespace `org`, invalidated by every write
+    that can change it). `fresh=true` bypasses cache reads; clients use it right after saving."""
+
+    async def _build_roster():
+        return await _compute_roster(date, team_id)
+
+    return await cache.get_or_set(
+        "org", f"roster:{date}:{team_id}", CACHE_TTL_ROSTER, _build_roster,
+        l1_ttl=CACHE_ROSTER_L1_TTL, bypass=fresh,
+    )
+
+
+async def _compute_roster(date: str, team_id: str):
     db = await get_db()
     # Resolusi penempatan regu aktif pada tanggal yang diminta (sudah mengecualikan Kasubid)
     team_map = await resolve_teams_for_date(date)
@@ -93,6 +107,8 @@ async def batch_attendance(body: BatchAttendanceIn, user: dict = Depends(require
         await write_audit(user, "Mengubah absensi", employee_name=emp_name,
                           date=body.date, old_status=old, new_status=body.status)
         count += 1
+    if count > 0:
+        await cache.invalidate("dashboard", "recap", "calendar", "org")
     return {"updated": count}
 
 

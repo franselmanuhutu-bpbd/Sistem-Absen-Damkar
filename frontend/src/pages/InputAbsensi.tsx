@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import api, { apiError } from "@/lib/api";
 import { STATUSES, STATUS_CONFIG } from "@/lib/constants";
 import { Input } from "@/components/ui/input";
@@ -37,28 +37,125 @@ export default function InputAbsensi() {
       .catch((e) => toast.error(apiError(e)));
   }, []);
 
-  const loadRoster = useCallback(() => {
-    if (!teamId || !date) return;
-    setLoading(true);
-    setSelected(new Set());
-    api
-      .get("/attendance/roster", { params: { date, team_id: teamId } })
-      .then((r) => {
-        setRoster(r.data);
-        const map: Record<string, string> = {};
-        r.data.forEach((e: any) => {
-          map[e.id] = e.status || "";
+  // Client-side roster cache: "date|teamId" -> data. Lets team tabs render instantly while a
+  // silent background request revalidates against the server (stale-while-revalidate).
+  const rosterCache = useRef<Map<string, any[]>>(new Map());
+  const activeKey = useRef("");
+  const initialRef = useRef<Record<string, string>>({});
+  initialRef.current = initialStatuses;
+
+  const fetchRoster = useCallback(async (d: string, t: string, fresh = false) => {
+    const r = await api.get("/attendance/roster", {
+      params: { date: d, team_id: t, ...(fresh ? { fresh: true } : {}) },
+    });
+    rosterCache.current.set(`${d}|${t}`, r.data);
+    return r.data as any[];
+  }, []);
+
+  const toStatusMap = (rows: any[]) => {
+    const map: Record<string, string> = {};
+    rows.forEach((e: any) => {
+      map[e.id] = e.status || "";
+    });
+    return map;
+  };
+
+  // `merge` keeps rows the user already edited (unsaved) while pulling in everyone else's updates.
+  const applyRoster = useCallback((rows: any[], merge: boolean) => {
+    const map = toStatusMap(rows);
+    setRoster(rows);
+    if (merge) {
+      const oldInitial = initialRef.current;
+      setPendingStatuses((prev) => {
+        const next = { ...map };
+        for (const id of Object.keys(map)) {
+          if (id in prev && prev[id] !== (oldInitial[id] || "")) next[id] = prev[id];
+        }
+        return next;
+      });
+    } else {
+      setPendingStatuses(map);
+    }
+    setInitialStatuses(map);
+  }, []);
+
+  const loadRoster = useCallback(
+    (fresh = false) => {
+      if (!teamId || !date) return;
+      const key = `${date}|${teamId}`;
+      activeKey.current = key;
+      setSelected(new Set());
+      const cached = rosterCache.current.get(key);
+      if (cached && !fresh) {
+        applyRoster(cached, false);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+      fetchRoster(date, teamId, fresh)
+        .then((rows) => {
+          if (activeKey.current !== key) return; // user moved on
+          if (cached && !fresh) {
+            if (JSON.stringify(cached) !== JSON.stringify(rows)) applyRoster(rows, true);
+          } else {
+            applyRoster(rows, false);
+          }
+        })
+        .catch((e) => {
+          if (!cached || fresh) toast.error(apiError(e));
+        })
+        .finally(() => {
+          if (activeKey.current === key) setLoading(false);
         });
-        setInitialStatuses(map);
-        setPendingStatuses(map);
-      })
-      .catch((e) => toast.error(apiError(e)))
-      .finally(() => setLoading(false));
-  }, [teamId, date]);
+    },
+    [teamId, date, applyRoster, fetchRoster]
+  );
 
   useEffect(() => {
     loadRoster();
   }, [loadRoster]);
+
+  // Warm the cache for the other teams so cycling through regu is instant.
+  useEffect(() => {
+    if (!date || teams.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      for (const t of teams) {
+        if (cancelled) return;
+        if (t.id === teamId || rosterCache.current.has(`${date}|${t.id}`)) continue;
+        try {
+          await fetchRoster(date, t.id);
+        } catch {
+          /* prefetch is best-effort */
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [date, teams, teamId, fetchRoster]);
+
+  // Keep data fresh: silently revalidate the visible team on focus and every 20s while visible.
+  useEffect(() => {
+    const revalidate = () => {
+      if (document.visibilityState !== "visible" || !teamId || !date || saving) return;
+      const key = `${date}|${teamId}`;
+      fetchRoster(date, teamId)
+        .then((rows) => {
+          if (activeKey.current !== key) return;
+          applyRoster(rows, true);
+        })
+        .catch(() => {});
+    };
+    const id = window.setInterval(revalidate, 20000);
+    document.addEventListener("visibilitychange", revalidate);
+    window.addEventListener("focus", revalidate);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", revalidate);
+      window.removeEventListener("focus", revalidate);
+    };
+  }, [teamId, date, saving, fetchRoster, applyRoster]);
 
   // Dirty state computation
   const dirtyCount = useMemo(() => {
@@ -159,7 +256,8 @@ export default function InputAbsensi() {
       );
       toast.success(`${changedEntries.length} data absensi berhasil disimpan!`);
       setSelected(new Set());
-      loadRoster();
+      rosterCache.current.delete(`${date}|${teamId}`);
+      loadRoster(true); // fresh: bypass any other instance's cached copy
     } catch (e) {
       toast.error(apiError(e));
     } finally {

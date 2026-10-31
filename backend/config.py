@@ -45,6 +45,31 @@ STATUS_HEX = {
 ALLOWED_ROLES = ("admin", "operator", "viewer", "komandan", "kasubid", "staff")
 KASUBID_POSITIONS = [("KASUBID1", "Kasubid 1"), ("KASUBID2", "Kasubid 2")]
 
+# Cache Configuration (L1 Bounded In-Memory + Optional L2 Upstash Serverless Redis)
+CACHE_ENABLED = os.environ.get("CACHE_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
+CACHE_MAX_SIZE = int(os.environ.get("CACHE_MAX_SIZE", "512"))
+CACHE_STALE_GRACE_SECONDS = int(os.environ.get("CACHE_STALE_GRACE_SECONDS", "300"))
+# Max seconds an entry lives in per-instance L1 when Upstash L2 is active. Lower = faster
+# cross-instance invalidation visibility, higher = fewer Upstash round trips.
+CACHE_L1_TTL_SECONDS = int(os.environ.get("CACHE_L1_TTL_SECONDS", "10"))
+# Circuit breaker: after N consecutive Upstash failures, skip L2 for COOLDOWN seconds.
+CACHE_L2_BREAKER_THRESHOLD = int(os.environ.get("CACHE_L2_BREAKER_THRESHOLD", "3"))
+CACHE_L2_BREAKER_COOLDOWN = int(os.environ.get("CACHE_L2_BREAKER_COOLDOWN", "30"))
+# Skip L2 writes for payloads larger than this (Upstash request size limits).
+CACHE_L2_MAX_PAYLOAD_BYTES = int(os.environ.get("CACHE_L2_MAX_PAYLOAD_BYTES", "700000"))
+
+UPSTASH_REDIS_REST_URL = (os.environ.get("UPSTASH_REDIS_REST_URL") or "").strip().strip('"').strip("'").rstrip("/")
+UPSTASH_REDIS_REST_TOKEN = (os.environ.get("UPSTASH_REDIS_REST_TOKEN") or "").strip().strip('"').strip("'")
+
+CACHE_TTL_DASHBOARD = int(os.environ.get("CACHE_TTL_DASHBOARD", "60"))
+CACHE_TTL_ORG_STRUCTURE = int(os.environ.get("CACHE_TTL_ORG_STRUCTURE", "120"))
+CACHE_TTL_CALENDAR = int(os.environ.get("CACHE_TTL_CALENDAR", "120"))
+CACHE_TTL_RECAP = int(os.environ.get("CACHE_TTL_RECAP", "180"))
+# Daily attendance roster (per date+team). Short per-instance L1 so saves made on another
+# serverless instance show up within a few seconds.
+CACHE_TTL_ROSTER = int(os.environ.get("CACHE_TTL_ROSTER", "120"))
+CACHE_ROSTER_L1_TTL = int(os.environ.get("CACHE_ROSTER_L1_TTL", "3"))
+
 # Logger
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("damkar")

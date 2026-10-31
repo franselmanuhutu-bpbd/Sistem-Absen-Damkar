@@ -5,6 +5,7 @@ import uuid
 from database import get_db
 from models import TeamRenameIn, CommanderIn
 from auth import get_current_user, require_roles, clean
+from cache import cache
 from utils import (
     now_iso, write_audit, resolve_teams_for_date,
     resolve_commander_for_date, get_active_kasubid_ids
@@ -30,6 +31,7 @@ async def rename_team(team_id: str, body: TeamRenameIn, user: dict = Depends(req
     old = team["name"]
     await db.table("teams").update({"name": body.name}).eq("id", team_id).execute()
     await write_audit(user, "Rename regu", detail=f"{old} \u2192 {body.name}")
+    await cache.invalidate("dashboard", "recap", "org")
     return {"ok": True}
 
 
@@ -140,6 +142,7 @@ async def set_commander(body: CommanderIn, user: dict = Depends(require_roles("a
     await db.table("team_commanders").insert(doc).execute()
     await write_audit(user, "Menetapkan Komandan Regu", employee_name=emp[0]["nama"],
                       detail=f"{team[0]['name']} mulai {body.start_date}" + (" (Timpa riwayat bertabrakan)" if conflicts else ""))
+    await cache.invalidate("dashboard", "recap", "org")
     return clean(doc)
 
 
@@ -152,6 +155,7 @@ async def delete_commander(cmd_id: str, user: dict = Depends(require_roles("admi
     row = existing[0]
     await db.table("team_commanders").delete().eq("id", cmd_id).execute()
     await write_audit(user, "Menghapus Riwayat Komandan", detail=f"ID {cmd_id} (mulai {row.get('start_date')})")
+    await cache.invalidate("dashboard", "recap", "org")
     return {"ok": True}
 
 
