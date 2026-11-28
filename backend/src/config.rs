@@ -12,6 +12,13 @@ pub const ALLOWED_ROLES: [&str; 6] = [
 pub const KASUBID_POSITIONS: [(&str, &str); 2] =
     [("KASUBID1", "Kasubid 1"), ("KASUBID2", "Kasubid 2")];
 
+pub const DEFAULT_ALLOWED_ORIGINS: [&str; 4] = [
+    "http://localhost:3000",
+    "http://bpbdmimika.id",
+    "https://bpbdmimika.id",
+    "https://sistem-absen-damkar.vercel.app",
+];
+
 pub fn status_label(code: &str) -> &'static str {
     match code {
         "HDR" => "Hadir",
@@ -51,6 +58,7 @@ pub struct Config {
     pub cache_ttl_calendar: u64,
     pub cache_ttl_recap: u64,
     pub cache_ttl_roster: u64,
+    pub allowed_origins: Vec<String>,
 }
 
 fn clean_val(v: String) -> String {
@@ -126,6 +134,21 @@ impl Config {
             .and_then(|v| v.parse().ok())
             .unwrap_or(120);
 
+        let allowed_origins = get_clean_env("CORS_ALLOWED_ORIGINS")
+            .map(|raw| {
+                raw.split(',')
+                    .map(|item| item.trim().trim_end_matches('/').to_string())
+                    .filter(|item| !item.is_empty())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|list| !list.is_empty())
+            .unwrap_or_else(|| {
+                DEFAULT_ALLOWED_ORIGINS
+                    .iter()
+                    .map(|origin| (*origin).to_string())
+                    .collect()
+            });
+
         Self {
             port,
             database_url,
@@ -140,6 +163,7 @@ impl Config {
             cache_ttl_calendar,
             cache_ttl_recap,
             cache_ttl_roster,
+            allowed_origins,
         }
     }
 

@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::Extension;
-use tower_http::cors::CorsLayer;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use bpbd_api::{appstate::Appstate, config::Config, db, routes, services};
@@ -49,12 +48,6 @@ async fn main() -> anyhow::Result<()> {
         db::backup::start_backup_scheduler(bg_pool, bg_backup_dir).await;
     });
 
-    let cors = CorsLayer::new()
-        .allow_origin(tower_http::cors::AllowOrigin::mirror_request())
-        .allow_credentials(true)
-        .allow_methods(tower_http::cors::AllowMethods::mirror_request())
-        .allow_headers(tower_http::cors::AllowHeaders::mirror_request());
-
     let redis = if config.mini_redis_enabled {
         let redis_service = services::MiniRedisService::new();
         if let Ok(pong) = redis_service.ping().await {
@@ -66,6 +59,7 @@ async fn main() -> anyhow::Result<()> {
         None
     };
 
+    tracing::info!("Allowed CORS origins: {:?}", config.allowed_origins);
     let app_state = Appstate::new(pool.clone(), config.clone(), redis);
 
     let trace_layer = tower_http::trace::TraceLayer::new_for_http()
@@ -76,7 +70,6 @@ async fn main() -> anyhow::Result<()> {
 
     let app = routes::build_router(app_state)
         .layer(trace_layer)
-        .layer(cors)
         .layer(Extension(pool));
 
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
