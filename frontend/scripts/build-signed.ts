@@ -39,9 +39,9 @@ if (!privateKey) {
 const env = {
   ...process.env,
   NODE_ENV: "production",
-  API_BASE_URL: "https://env-bpbdmimika.user.cloudjkt02.com/api",
-  BACKEND_URL: "https://env-bpbdmimika.user.cloudjkt02.com",
-  PROD_API_BASE_URL: "https://env-bpbdmimika.user.cloudjkt02.com/api",
+  API_BASE_URL: "https://bpbdmimika.user.cloudjkt02.com/api",
+  BACKEND_URL: "https://bpbdmimika.user.cloudjkt02.com",
+  PROD_API_BASE_URL: "https://bpbdmimika.user.cloudjkt02.com/api",
   TAURI_SIGNING_PRIVATE_KEY: privateKey,
 };
 

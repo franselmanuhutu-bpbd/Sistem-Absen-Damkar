@@ -14,7 +14,7 @@ export default defineConfig(({ mode, command }) => {
   // localhost URLs from .env are ignored in production builds.
   let prodApiUrl = env.PROD_API_BASE_URL || env.API_BASE_URL || "";
   if (!prodApiUrl || prodApiUrl.includes("localhost") || prodApiUrl.includes("127.0.0.1")) {
-    prodApiUrl = "https://env-bpbdmimika.user.cloudjkt02.com/api";
+    prodApiUrl = "https://bpbdmimika.user.cloudjkt02.com/api";
   }
 
   return {

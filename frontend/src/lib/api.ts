@@ -2,7 +2,7 @@ import axios, { type AxiosInstance, type InternalAxiosRequestConfig, type AxiosR
 import { saveFileForRuntime } from "./file-save";
 
 export const DEFAULT_DEV_API_URL = "http://localhost:8000/api";
-export const DEFAULT_PROD_API_URL = "https://env-bpbdmimika.user.cloudjkt02.com/api";
+export const DEFAULT_PROD_API_URL = "https://bpbdmimika.user.cloudjkt02.com/api";
 export const DEFAULT_VERCEL_API_URL = DEFAULT_PROD_API_URL;
 
 export function isTauriEnvironment(): boolean {

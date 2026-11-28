@@ -24,7 +24,7 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://env-bpbdmimika.user.cloudjkt02.com/api/$1"
+      "destination": "https://bpbdmimika.user.cloudjkt02.com/api/$1"
     },
     {
       "source": "/(.*)",
