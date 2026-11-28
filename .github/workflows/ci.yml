@@ -6,6 +6,7 @@ on:
     paths:
       - 'backend/**'
       - 'frontend/**'
+      - 'docker-compose.yml'
       - '.github/workflows/ci.yml'
       - 'vercel.json'
   workflow_dispatch:
@@ -89,22 +90,22 @@ jobs:
             set -e
             echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
-            mkdir -p ~/Damkar/backups
-            cd ~/Damkar
+            mkdir -p ~/Sistem-Absen-Damkar/backups
+            cd ~/Sistem-Absen-Damkar
 
             docker stop bpbd-api || true
             docker rm bpbd-api || true
+            docker network rm damkar_damkar-network sistem-absen-damkar_damkar-network 2>/dev/null || true
 
             docker pull ghcr.io/${{ env.API_IMAGE_NAME }}:latest
 
-            cat << 'EOF' > ~/Damkar/docker-compose.yml
+            cat << 'EOF' > ~/Sistem-Absen-Damkar/docker-compose.yml
             services:
               bpbd-api:
                 image: ghcr.io/franselmanuhutu-bpbd/bpbd-api:latest
                 container_name: bpbd-api
                 restart: unless-stopped
-                ports:
-                  - "8000:8000"
+                network_mode: host
                 env_file:
                   - .env
                 environment:
@@ -112,12 +113,6 @@ jobs:
                   - BACKUP_DIR=/app/backups
                 volumes:
                   - ./backups:/app/backups
-                networks:
-                  - damkar-network
-
-            networks:
-              damkar-network:
-                driver: bridge
             EOF
 
             if command -v docker-compose >/dev/null 2>&1; then

@@ -1,0 +1,13 @@
+services:
+  bpbd-api:
+    image: ghcr.io/franselmanuhutu-bpbd/bpbd-api:latest
+    container_name: bpbd-api
+    restart: unless-stopped
+    network_mode: host
+    env_file:
+      - .env
+    environment:
+      - PORT=8000
+      - BACKUP_DIR=/app/backups
+    volumes:
+      - ./backups:/app/backups
