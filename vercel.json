@@ -19,18 +19,12 @@
           "destination": "/index.html"
         }
       ]
-    },
-    "api": {
-      "root": "backend",
-      "framework": "fastapi"
     }
   },
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": {
-        "service": "api"
-      }
+      "destination": "https://env-bpbdmimika.user.cloudjkt02.com/api/$1"
     },
     {
       "source": "/(.*)",

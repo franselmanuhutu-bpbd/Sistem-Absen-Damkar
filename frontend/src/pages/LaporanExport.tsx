@@ -21,6 +21,9 @@ import {
   Clock,
   Send,
   RefreshCw,
+  Download,
+  Trash2,
+  CalendarClock,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -32,8 +35,6 @@ import {
   isNativePushEnabled,
   sendNativePushNotification,
 } from "@/lib/push";
-import JSZip from "jszip";
-import { saveFileForRuntime } from "@/lib/file-save";
 
 function addMonths(ym: string, n: number) {
   let [y, m] = ym.split("-").map(Number);
@@ -50,6 +51,34 @@ function addMonths(ym: string, n: number) {
 }
 const curMonth = new Date().toISOString().slice(0, 7);
 
+interface BackupFileItem {
+  filename: string;
+  sizeBytes: number;
+  sizeDisplay: string;
+  createdAt: string;
+  triggerType: string;
+  checksumSha256: string;
+  totalRows?: number;
+}
+
+interface BackupConfigState {
+  intervalDays: number;
+  autoEnabled: boolean;
+  retentionCount: number;
+  lastRun?: string | null;
+  lastStatus?: string | null;
+  nextRun?: string | null;
+}
+
+interface ServerBackupStatus {
+  config: BackupConfigState;
+  files: BackupFileItem[];
+  totalBackups: number;
+  totalBackupBytes: number;
+  totalBackupSizeDisplay: string;
+  backupDir: string;
+}
+
 export default function LaporanExport() {
   const { user } = useAuth();
   const [teams, setTeams] = useState<any[]>([]);
@@ -60,24 +89,37 @@ export default function LaporanExport() {
   const [sections, setSections] = useState({ summary: true, breakdown: true, detail: false });
   const [exp, setExp] = useState("");
 
-  // Backup status & Push notifications state
+  // Server SQL Backup & Push notifications state
   const [backupStatus, setBackupStatus] = useState<any>(null);
+  const [serverBackup, setServerBackup] = useState<ServerBackupStatus | null>(null);
+  const [autoEnabled, setAutoEnabled] = useState(true);
+  const [intervalDays, setIntervalDays] = useState("7");
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [downloadingFile, setDownloadingFile] = useState<string | null>(null);
+  const [deletingFile, setDeletingFile] = useState<string | null>(null);
+
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushLoading, setPushLoading] = useState(false);
   const [pushSupported, setPushSupported] = useState(true);
-  const [backupProgress, setBackupProgress] = useState<{
-    stage: string;
-    percent: number;
-    currentTable?: string;
-  } | null>(null);
 
   const isAdmin = Boolean(user && typeof user === "object" && user.role === "admin");
 
   const loadBackupStatus = async () => {
     if (!isAdmin) return;
     try {
-      const res = await api.get("/notifications/backup-status");
-      setBackupStatus(res.data);
+      const [notifRes, sqlRes] = await Promise.allSettled([
+        api.get("/notifications/backup-status"),
+        api.get<ServerBackupStatus>("/backup/status"),
+      ]);
+      if (notifRes.status === "fulfilled") {
+        setBackupStatus(notifRes.value.data);
+      }
+      if (sqlRes.status === "fulfilled") {
+        const data = sqlRes.value.data;
+        setServerBackup(data);
+        setAutoEnabled(data.config.autoEnabled);
+        setIntervalDays(String(data.config.intervalDays || 7));
+      }
     } catch {
       // ignore
     }
@@ -99,7 +141,7 @@ export default function LaporanExport() {
   };
 
   useEffect(() => {
-    api.get("/teams").then((r) => setTeams(r.data)).catch(() => { });
+    api.get("/teams").then((r) => setTeams(r.data)).catch(() => {});
     if (isAdmin) {
       loadBackupStatus();
       checkPushSubscription();
@@ -172,110 +214,89 @@ export default function LaporanExport() {
     setExp("");
   };
 
-  const backup = async () => {
+  const createManualSqlBackup = async () => {
     setExp("backup");
-    const toastId = toast.loading("Menyiapkan proses backup database...");
-    setBackupProgress({ stage: "Menghubungi server untuk daftar tabel...", percent: 5 });
-
+    const toastId = toast.loading("Membuat backup SQL di server & mengunduh...");
     try {
-      // 1. Ambil daftar tabel yang tersedia dari backend
-      const tablesRes = await api.get("/backup/tables");
-      const tables: Array<{ name: string; label: string }> = tablesRes.data?.tables || [];
-      if (!tables.length) {
-        throw new Error("Daftar tabel database tidak ditemukan dari server.");
+      const res = await api.post("/backup/create");
+      const file: BackupFileItem | undefined = res.data?.file;
+      if (!file?.filename) {
+        throw new Error("Server tidak mengembalikan informasi berkas backup.");
       }
 
-      const zip = new JSZip();
-      let totalRecords = 0;
-      const metadata: Record<string, any> = {
-        generated_at: new Date().toISOString(),
-        backup_version: "2.0",
-        system: "Sistem Informasi Absensi DAMKAR Mimika",
-        tables: {},
-      };
-
-      // 2. Ambil data tiap tabel satu per satu dari backend
-      for (let i = 0; i < tables.length; i++) {
-        const table = tables[i];
-        const stepPercent = Math.round(5 + ((i + 0.5) / tables.length) * 80);
-        const statusMsg = `Mengambil data: ${table.label || table.name} (${i + 1}/${tables.length})...`;
-
-        toast.loading(statusMsg, { id: toastId });
-        setBackupProgress({
-          stage: statusMsg,
-          percent: stepPercent,
-          currentTable: table.name,
-        });
-
-        const tableRes = await api.get(`/backup/table/${table.name}`);
-        const rows = tableRes.data?.data || [];
-        totalRecords += rows.length;
-
-        // Simpan per tabel sebagai file JSON tersendiri yang terformat rapi
-        const jsonContent = JSON.stringify(rows, null, 2);
-        zip.file(`${table.name}.json`, jsonContent);
-
-        metadata.tables[table.name] = {
-          label: table.label,
-          records_count: rows.length,
-        };
-      }
-
-      metadata.total_tables = tables.length;
-      metadata.total_records = totalRecords;
-      zip.file("metadata.json", JSON.stringify(metadata, null, 2));
-
-      // 3. Kompresi ke file ZIP di browser
-      toast.loading("Mengompresi seluruh file JSON ke format ZIP...", { id: toastId });
-      setBackupProgress({ stage: "Mengompresi file ke ZIP...", percent: 90 });
-
-      const zipBlob = await zip.generateAsync(
-        {
-          type: "blob",
-          compression: "DEFLATE",
-          compressionOptions: { level: 6 },
-        },
-        (meta) => {
-          setBackupProgress({
-            stage: `Mengompresi ZIP (${Math.round(meta.percent)}%)...`,
-            percent: 88 + Math.round(meta.percent * 0.1),
-          });
-        }
+      const saved = await downloadFile(
+        `/backup/download/${encodeURIComponent(file.filename)}`,
+        undefined,
+        file.filename
       );
 
-      // 4. Unduh file ZIP melalui browser
-      const now = new Date();
-      const datePart = now.toISOString().slice(0, 10);
-      const timePart = now.toTimeString().slice(0, 8).replace(/:/g, "");
-      const filename = `backup_damkar_${datePart}_${timePart}.zip`;
-
-      const saved = await saveFileForRuntime(zipBlob, filename);
-      if (!saved) {
-        toast.info("Penyimpanan backup dibatalkan.", { id: toastId });
-        return;
+      if (saved) {
+        toast.success(
+          `Backup SQL selesai! ${file.filename} (${file.sizeDisplay}) berhasil dibuat & diunduh.`,
+          { id: toastId, duration: 6000 }
+        );
+      } else {
+        toast.success(
+          `Backup SQL ${file.filename} tersimpan di server.`,
+          { id: toastId, duration: 5000 }
+        );
       }
 
-      // 5. Catat log audit ke backend agar riwayat & pengingat backup terupdate
-      try {
-        await api.post("/backup/record-audit", {
-          total_tables: tables.length,
-          total_records: totalRecords,
-          filename,
-        });
-      } catch (err) {
-        console.warn("Audit record failed:", err);
-      }
+      await loadBackupStatus();
+    } catch (e: any) {
+      toast.error(apiError(e) || "Gagal membuat backup SQL", { id: toastId });
+    } finally {
+      setExp("");
+    }
+  };
 
+  const saveAutoBackupConfig = async () => {
+    setSavingConfig(true);
+    try {
+      const days = Math.max(1, Math.min(365, Number(intervalDays) || 7));
+      await api.put("/backup/config", {
+        autoEnabled,
+        intervalDays: days,
+      });
       toast.success(
-        `Backup selesai! ${tables.length} tabel (${totalRecords.toLocaleString("id-ID")} baris data) berhasil diunduh ke ${filename}`,
-        { id: toastId, duration: 6000 }
+        autoEnabled
+          ? `Auto backup SQL diaktifkan (setiap ${days} hari).`
+          : "Auto backup SQL dinonaktifkan."
       );
       await loadBackupStatus();
     } catch (e: any) {
-      toast.error(apiError(e) || "Gagal melakukan backup database", { id: toastId });
+      toast.error(apiError(e) || "Gagal menyimpan jadwal auto backup");
     } finally {
-      setBackupProgress(null);
-      setExp("");
+      setSavingConfig(false);
+    }
+  };
+
+  const downloadExistingBackup = async (filename: string) => {
+    setDownloadingFile(filename);
+    try {
+      const saved = await downloadFile(
+        `/backup/download/${encodeURIComponent(filename)}`,
+        undefined,
+        filename
+      );
+      if (saved) toast.success(`Berkas ${filename} berhasil diunduh`);
+    } catch (e: any) {
+      toast.error(apiError(e) || "Gagal mengunduh berkas backup");
+    } finally {
+      setDownloadingFile(null);
+    }
+  };
+
+  const deleteExistingBackup = async (filename: string) => {
+    setDeletingFile(filename);
+    try {
+      await api.delete(`/backup/${encodeURIComponent(filename)}`);
+      toast.success(`Berkas ${filename} dihapus`);
+      await loadBackupStatus();
+    } catch (e: any) {
+      toast.error(apiError(e) || "Gagal menghapus berkas backup");
+    } finally {
+      setDeletingFile(null);
     }
   };
 
@@ -363,7 +384,7 @@ export default function LaporanExport() {
     }
   };
 
-  const formatBackupDate = (isoStr: string | null) => {
+  const formatBackupDate = (isoStr: string | null | undefined) => {
     if (!isoStr) return "Belum pernah";
     try {
       const d = new Date(isoStr);
@@ -378,6 +399,9 @@ export default function LaporanExport() {
       return isoStr;
     }
   };
+
+  const lastBackupDisplay =
+    serverBackup?.config?.lastRun || backupStatus?.last_backup_time || null;
 
   const Section = ({ k, title, desc }: { k: "summary" | "breakdown" | "detail"; title: string; desc: string }) => (
     <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-3 hover:bg-slate-50">
@@ -492,8 +516,8 @@ export default function LaporanExport() {
                     <Database className="h-5 w-5" />
                   </div>
                   <div>
-                    <h3 className="font-heading font-bold text-slate-800">Backup Database</h3>
-                    <p className="text-xs text-slate-500">Unduh data JSON lengkap</p>
+                    <h3 className="font-heading font-bold text-slate-800">Backup Database (SQL)</h3>
+                    <p className="text-xs text-slate-500">Cadangan PostgreSQL portabel (.sql)</p>
                   </div>
                 </div>
                 {backupStatus && (
@@ -516,18 +540,25 @@ export default function LaporanExport() {
                     <Clock className="h-3.5 w-3.5 text-slate-400" /> Terakhir Backup:
                   </span>
                   <span className="font-medium text-slate-800">
-                    {formatBackupDate(backupStatus?.last_backup_time)}
+                    {formatBackupDate(lastBackupDisplay)}
                   </span>
                 </div>
-                {backupStatus?.days_since_backup !== null && backupStatus?.days_since_backup !== undefined && (
+                {serverBackup?.config?.autoEnabled && serverBackup?.config?.nextRun && (
                   <div className="flex justify-between items-center text-slate-600">
-                    <span>Jarak Backup:</span>
+                    <span className="flex items-center gap-1.5">
+                      <CalendarClock className="h-3.5 w-3.5 text-slate-400" /> Auto Berikutnya:
+                    </span>
                     <span className="font-medium text-slate-800">
-                      {backupStatus.days_since_backup === 0 ? "Hari ini" : `${backupStatus.days_since_backup} hari lalu`}{" "}
-                      <span className="text-slate-400 font-normal">(Batas: {backupStatus.threshold_days} hari)</span>
+                      {formatBackupDate(serverBackup.config.nextRun)}
                     </span>
                   </div>
                 )}
+                <div className="flex justify-between items-center text-slate-600">
+                  <span>Arsip Tersimpan:</span>
+                  <span className="font-semibold text-slate-800">
+                    {serverBackup?.totalBackups ?? 0} file ({serverBackup?.totalBackupSizeDisplay ?? "0 B"})
+                  </span>
+                </div>
                 <div className="flex justify-between items-center text-slate-600">
                   <span>Perangkat Admin Terdaftar:</span>
                   <span className="font-semibold text-slate-800">
@@ -536,27 +567,9 @@ export default function LaporanExport() {
                 </div>
               </div>
 
-              {/* Backup Progress indicator if in progress */}
-              {backupProgress && (
-                <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs">
-                  <div className="flex items-center justify-between font-medium text-amber-900">
-                    <span className="flex items-center gap-1.5 truncate">
-                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-amber-600" />
-                      <span className="truncate">{backupProgress.stage}</span>
-                    </span>
-                    <span className="shrink-0 font-bold ml-2">{backupProgress.percent}%</span>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-amber-200">
-                    <div
-                      className="h-full bg-amber-600 transition-all duration-300 rounded-full"
-                      style={{ width: `${backupProgress.percent}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-
+              {/* Manual Backup Button */}
               <Button
-                onClick={backup}
+                onClick={createManualSqlBackup}
                 disabled={!!exp}
                 variant="outline"
                 className="w-full gap-2 border-slate-300 hover:bg-slate-100"
@@ -565,18 +578,128 @@ export default function LaporanExport() {
                 {exp === "backup" ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin text-amber-600" />
-                    <span>Memproses Backup ({backupProgress?.percent ?? 0}%)...</span>
+                    <span>Membuat Backup SQL...</span>
                   </>
                 ) : (
                   <>
                     <Database className="h-4 w-4 text-slate-700" />
-                    <span>Backup Database (ZIP)</span>
+                    <span>Backup Manual (.sql)</span>
                   </>
                 )}
               </Button>
               <p className="text-[11px] text-slate-400 text-center">
-                Mengekstrak setiap tabel sebagai file JSON individual dan mengompresi langsung ke file .zip di browser.
+                Menghasilkan file SQL lengkap (skema + seluruh data) dan menyimpannya ke folder{" "}
+                <code>backend/backups</code>.
               </p>
+
+              {/* Auto Backup Configuration */}
+              <div className="border-t border-slate-100 pt-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+                    <Checkbox
+                      checked={autoEnabled}
+                      onCheckedChange={(v) => setAutoEnabled(!!v)}
+                      data-testid="auto-backup-toggle"
+                    />
+                    <span>Auto Backup Terjadwal</span>
+                  </label>
+                  <Badge variant="secondary" className="text-[10px]">
+                    {autoEnabled ? `Aktif / ${intervalDays} hari` : "Nonaktif"}
+                  </Badge>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Select value={intervalDays} onValueChange={setIntervalDays} disabled={!autoEnabled}>
+                    <SelectTrigger className="h-8 text-xs flex-1" data-testid="auto-backup-interval">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="1">Setiap 1 hari</SelectItem>
+                      <SelectItem value="3">Setiap 3 hari</SelectItem>
+                      <SelectItem value="7">Setiap 7 hari (Rekomendasi)</SelectItem>
+                      <SelectItem value="14">Setiap 14 hari</SelectItem>
+                      <SelectItem value="30">Setiap 30 hari</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    onClick={saveAutoBackupConfig}
+                    disabled={savingConfig}
+                    size="sm"
+                    variant="secondary"
+                    className="h-8 text-xs"
+                    data-testid="save-backup-config-btn"
+                  >
+                    {savingConfig ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Simpan"}
+                  </Button>
+                </div>
+              </div>
+
+              {/* Saved SQL Backups List */}
+              {serverBackup && serverBackup.files.length > 0 && (
+                <div className="border-t border-slate-100 pt-3 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
+                    <span>Riwayat Backup di Server</span>
+                    <span className="text-[11px] font-normal text-slate-400">
+                      {serverBackup.files.length} file
+                    </span>
+                  </div>
+                  <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                    {serverBackup.files.map((item) => (
+                      <div
+                        key={item.filename}
+                        className="flex items-center justify-between gap-2 rounded-md border border-slate-100 bg-slate-50/80 px-2.5 py-2 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate font-medium text-slate-800" title={item.filename}>
+                              {item.filename}
+                            </span>
+                            <Badge
+                              variant={item.triggerType === "AUTO" ? "secondary" : "outline"}
+                              className="text-[9px] px-1.5 py-0 shrink-0"
+                            >
+                              {item.triggerType}
+                            </Badge>
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {item.sizeDisplay} • {formatBackupDate(item.createdAt)}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <Button
+                            onClick={() => downloadExistingBackup(item.filename)}
+                            disabled={downloadingFile === item.filename}
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-slate-600 hover:text-slate-900"
+                            title="Unduh file SQL"
+                          >
+                            {downloadingFile === item.filename ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Download className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                          <Button
+                            onClick={() => deleteExistingBackup(item.filename)}
+                            disabled={deletingFile === item.filename}
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-red-500 hover:text-red-700"
+                            title="Hapus file"
+                          >
+                            {deletingFile === item.filename ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Web Push Notification Section */}
               <div className="border-t border-slate-100 pt-3 space-y-2.5">

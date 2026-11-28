@@ -2,7 +2,8 @@ import axios, { type AxiosInstance, type InternalAxiosRequestConfig, type AxiosR
 import { saveFileForRuntime } from "./file-save";
 
 export const DEFAULT_DEV_API_URL = "http://localhost:8000/api";
-export const DEFAULT_VERCEL_API_URL = "https://sistem-absen-damkar.vercel.app/api";
+export const DEFAULT_PROD_API_URL = "https://env-bpbdmimika.user.cloudjkt02.com/api";
+export const DEFAULT_VERCEL_API_URL = DEFAULT_PROD_API_URL;
 
 export function isTauriEnvironment(): boolean {
   if (typeof window === "undefined") return false;
@@ -81,14 +82,13 @@ export function getApiBase(): string {
     return DEFAULT_DEV_API_URL;
   }
 
-  // 4. Production Tauri desktop app (built / signed installer)
-  // Inside packaged desktop app, relative "/api" fails, so use production Vercel API
+  // 4. Production Tauri desktop/mobile app (built / signed installer)
   if (isTauriEnvironment()) {
-    return DEFAULT_VERCEL_API_URL;
+    return DEFAULT_PROD_API_URL;
   }
 
-  // 5. Standard Web Browser (Vercel web deployment)
-  return "/api";
+  // 5. Standard Web Browser (Vercel / production web deployment)
+  return DEFAULT_PROD_API_URL;
 }
 
 export const API_BASE = getApiBase();

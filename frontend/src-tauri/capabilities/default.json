@@ -16,9 +16,10 @@
     {
       "identifier": "http:default",
       "allow": [
+        { "url": "https://env-bpbdmimika.user.cloudjkt02.com/*" },
+        { "url": "http://env-bpbdmimika.user.cloudjkt02.com/*" },
         { "url": "https://sistem-absen-damkar.vercel.app/*" },
         { "url": "https://*.vercel.app/*" },
-        { "url": "https://*.supabase.co/*" },
         { "url": "http://localhost:*/*" },
         { "url": "http://127.0.0.1:*/*" }
       ]

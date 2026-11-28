@@ -3,9 +3,29 @@ import path from "node:path";
 import fs from "node:fs";
 
 const rootDir = path.resolve(import.meta.dir, "..");
+const repoRootDir = path.resolve(rootDir, "..");
+const repoEnvPath = path.join(repoRootDir, ".env");
 const keyPath = path.join(rootDir, "src-tauri", "damkar.key");
 
-let privateKey = process.env.TAURI_SIGNING_PRIVATE_KEY?.trim();
+function readKeyFromRootEnv(envPath: string, keyName: string): string | undefined {
+  if (!fs.existsSync(envPath)) return undefined;
+  const content = fs.readFileSync(envPath, "utf-8");
+  for (const line of content.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eqIdx = trimmed.indexOf("=");
+    if (eqIdx === -1) continue;
+    const k = trimmed.slice(0, eqIdx).trim();
+    if (k === keyName) {
+      return trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, "");
+    }
+  }
+  return undefined;
+}
+
+let privateKey =
+  process.env.TAURI_SIGNING_PRIVATE_KEY?.trim() ||
+  readKeyFromRootEnv(repoEnvPath, "TAURI_SIGNING_PRIVATE_KEY")?.trim();
 
 if (!privateKey) {
   if (fs.existsSync(keyPath)) {
@@ -19,8 +39,9 @@ if (!privateKey) {
 const env = {
   ...process.env,
   NODE_ENV: "production",
-  API_BASE_URL: "https://sistem-absen-damkar.vercel.app/api",
-  BACKEND_URL: "https://sistem-absen-damkar.vercel.app",
+  API_BASE_URL: "https://env-bpbdmimika.user.cloudjkt02.com/api",
+  BACKEND_URL: "https://env-bpbdmimika.user.cloudjkt02.com",
+  PROD_API_BASE_URL: "https://env-bpbdmimika.user.cloudjkt02.com/api",
   TAURI_SIGNING_PRIVATE_KEY: privateKey,
 };
 
@@ -38,7 +59,6 @@ const child = spawn("bunx", ["tauri", "build"], {
 child.on("exit", (code) => {
   if (code === 0) {
     console.log("\nBuild & signing completed successfully!");
-    // Generate latest.json manifest
     try {
       import("./generate-manifest.ts");
     } catch (e) {
