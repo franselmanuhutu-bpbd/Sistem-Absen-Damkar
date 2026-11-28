@@ -161,6 +161,9 @@ mod tests {
             "http://bpbdmimika.id",
             "https://bpbdmimika.id",
             "https://sistem-absen-damkar.vercel.app",
+            "http://tauri.localhost",
+            "https://tauri.localhost",
+            "tauri://localhost",
         ] {
             let app = test_router();
             let res = app

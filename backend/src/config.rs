@@ -12,11 +12,14 @@ pub const ALLOWED_ROLES: [&str; 6] = [
 pub const KASUBID_POSITIONS: [(&str, &str); 2] =
     [("KASUBID1", "Kasubid 1"), ("KASUBID2", "Kasubid 2")];
 
-pub const DEFAULT_ALLOWED_ORIGINS: [&str; 4] = [
+pub const DEFAULT_ALLOWED_ORIGINS: [&str; 7] = [
     "http://localhost:3000",
     "http://bpbdmimika.id",
     "https://bpbdmimika.id",
     "https://sistem-absen-damkar.vercel.app",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "tauri://localhost",
 ];
 
 pub fn status_label(code: &str) -> &'static str {
